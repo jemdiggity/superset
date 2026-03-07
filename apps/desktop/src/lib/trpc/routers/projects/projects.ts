@@ -394,7 +394,8 @@ export const createProjectsRouter = (getWindow: () => BrowserWindow | null) => {
 									branch = branch.replace("origin/", "");
 								}
 
-								if (branch === "HEAD") continue;
+								// Skip HEAD and the bare "origin" symbolic ref
+								if (branch === "HEAD" || branch === "origin") continue;
 
 								branchMap.set(branch, {
 									lastCommitDate: timestamp * 1000,
