@@ -303,51 +303,65 @@ export async function initializeWorkspaceWorktree({
 
 		let startPoint: string;
 		if (hasRemote) {
-			const branchCheck = await branchExistsOnRemote(
+			// Prefer the local branch when it exists — it may have commits
+			// ahead of the remote.  Only fall back to the remote tracking ref
+			// when there is no local branch.
+			const hasLocalBranch = await refExistsLocally(
 				mainRepoPath,
 				effectiveBaseBranch,
 			);
 
-			if (branchCheck.status === "exists") {
-				startPoint = `origin/${effectiveBaseBranch}`;
+			if (hasLocalBranch) {
+				startPoint = effectiveBaseBranch;
 			} else {
-				const isNetworkError = branchCheck.status === "error";
-				const fallbackReason = isNetworkError
-					? sanitizeGitError(branchCheck.message)
-					: `Branch "${effectiveBaseBranch}" not found on remote`;
-
-				console.warn(
-					`[workspace-init] ${fallbackReason}. Falling back to local ref.`,
-				);
-				manager.updateProgress(
-					workspaceId,
-					"verifying",
-					isNetworkError
-						? "Using local reference (remote unavailable)"
-						: "Using local reference (not on remote)",
-					fallbackReason,
+				const branchCheck = await branchExistsOnRemote(
+					mainRepoPath,
+					effectiveBaseBranch,
 				);
 
-				const ref = await resolveLocalRef({
-					reason: isNetworkError ? "Remote unavailable" : "Not found on remote",
-					checkOriginRefs: true,
-					progressStep: "verifying",
-				});
-				if (!ref) {
-					const failureDetail = isNetworkError
-						? "Cannot reach remote"
-						: "Does not exist on remote";
+				if (branchCheck.status === "exists") {
+					startPoint = `origin/${effectiveBaseBranch}`;
+				} else {
+					const isNetworkError = branchCheck.status === "error";
+					const fallbackReason = isNetworkError
+						? sanitizeGitError(branchCheck.message)
+						: `Branch "${effectiveBaseBranch}" not found on remote`;
+
+					console.warn(
+						`[workspace-init] ${fallbackReason}. Falling back to local ref.`,
+					);
 					manager.updateProgress(
 						workspaceId,
-						"failed",
-						"No local reference available",
-						baseBranchWasExplicit
-							? `${failureDetail} and branch "${effectiveBaseBranch}" doesn't exist locally.${isNetworkError ? " Please check your network connection and try again." : " Please try again with a different base branch."}`
-							: `${failureDetail} and no local ref for "${effectiveBaseBranch}" exists.${isNetworkError ? " Please check your network connection and try again." : ""}`,
+						"verifying",
+						isNetworkError
+							? "Using local reference (remote unavailable)"
+							: "Using local reference (not on remote)",
+						fallbackReason,
 					);
-					return;
+
+					const ref = await resolveLocalRef({
+						reason: isNetworkError
+							? "Remote unavailable"
+							: "Not found on remote",
+						checkOriginRefs: true,
+						progressStep: "verifying",
+					});
+					if (!ref) {
+						const failureDetail = isNetworkError
+							? "Cannot reach remote"
+							: "Does not exist on remote";
+						manager.updateProgress(
+							workspaceId,
+							"failed",
+							"No local reference available",
+							baseBranchWasExplicit
+								? `${failureDetail} and branch "${effectiveBaseBranch}" doesn't exist locally.${isNetworkError ? " Please check your network connection and try again." : " Please try again with a different base branch."}`
+								: `${failureDetail} and no local ref for "${effectiveBaseBranch}" exists.${isNetworkError ? " Please check your network connection and try again." : ""}`,
+						);
+						return;
+					}
+					startPoint = ref;
 				}
-				startPoint = ref;
 			}
 		} else {
 			const ref = await resolveLocalRef({
